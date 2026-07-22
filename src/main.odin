@@ -2,47 +2,81 @@ package tilemap
 
 import "core:fmt"
 import rl "vendor:raylib"
-import sprite "../../mushrooms-and-alchemy/src/components/sprite/"
+import sprite "../../mushrooms-and-alchemy/src/components/sprite"
 
 Vec2 :: rl.Vector2
 Rec2 :: rl.Rectangle
 
+Grid :: struct {
+	size: Vec2,
+	cols, rows: i32
+}
+
+new_grid :: proc {
+	new_grid_rect,
+	new_grid_square,
+}
+
+@(private)
+new_grid_square :: proc(size: Vec2, cols, rows: i32) -> Grid {
+	return {
+		size = size,
+		rows = rows,
+		cols = cols,
+	}
+}
+
+@(private)
+new_grid_rect :: proc(size, cols, rows: i32) -> Grid {
+	return {
+		size = {f32(size), f32(size)},
+		rows = rows,
+		cols = cols,
+	}
+}
+
 TileMap :: struct {
 	tMap: sprite.StaticSprite,
 	tiles: []i32,
-	rows, cols, size: i32,
-	offset: Vec2,
+	rows, cols: i32,
+	offset, size: Vec2,
 }
 
 new_tile_map :: proc(
-	img: rl.Texture2D, srcSize, srcRows, srcCols: i32, tileMap: []i32, size, rows, cols: i32, offset: Vec2
+	img: rl.Texture2D, srcImg: Grid, tileMap: []i32, mapData: Grid, offset: Vec2 = {0, 0}
 ) -> TileMap {
-	assert(rows*cols == i32(len(tileMap)), "mismatched size of the tilemap")
+	assert(mapData.rows*mapData.cols == i32(len(tileMap)), "mismatched size of the tilemap")
 
 	t : TileMap
 	tiles : [dynamic]Rec2
 	defer delete(tiles)
 
-	for y : i32 = 0; y < srcRows; y += 1 {
-		for x : i32 = 0; x < srcCols; x += 1 {
+	for y : i32 = 0; y < srcImg.rows; y += 1 {
+		for x : i32 = 0; x < srcImg.cols; x += 1 {
 			// fmt.printf("x: {} y: {}\n", x, y)
-			append(&tiles, Rec2{f32(x * srcSize), f32(y * srcSize), f32(srcSize), f32(srcSize)})
+			srcRect := Rec2{
+				f32(x) * srcImg.size.x, f32(y) * srcImg.size.y, srcImg.size.x, srcImg.size.y
+			}
+			append(&tiles, srcRect)
+			// fmt.printf("Src Rec: {}\n", srcRect)
 		}
 	}
 
 	// fmt.printf("Len: {}\n", len(tiles[:]))
 	t.tMap = sprite.new_static_sprite(img)
 	for tile, idx in tiles {
+		fmt.printf("Adding tile num {}: {}\n", idx, tile)
 		sprite.add_sub_image(&t.tMap, i32(idx), tile)
 	}
 
-	// fmt.printf("{}\n", tiles)
-
+	for tType, _ in tileMap {
+		assert(tType >= 0 && int(tType) < len(tiles), "Too large of a number used in tilemap")
+	}
 
 	t.tiles = tileMap
-	t.size = size
-	t.cols = cols
-	t.rows = rows
+	t.size = mapData.size
+	t.cols = mapData.cols
+	t.rows = mapData.rows
 	t.offset = offset
 
 
@@ -50,18 +84,20 @@ new_tile_map :: proc(
 }
 
 testTiles : []i32 = {
-	11, 33,
-	33, 11,
+	10, 11, 12,
+	25, 08, 26,
 }
 
 draw_tiles :: proc(tMap: ^TileMap) {
 	for tile, idx in tMap.tiles {
 		position: rl.Vector2
-		position.x = f32((i32(idx) % tMap.cols) * tMap.size) + tMap.offset.x
-		position.y = f32((i32(idx) / tMap.cols) * tMap.size) + tMap.offset.y
+		position.x = f32((i32(idx) % tMap.cols)) * tMap.size.x + tMap.offset.x //- 4
+		position.y = f32((i32(idx) / tMap.cols)) * tMap.size.y + tMap.offset.y //- 4
 
 
-		sprite.draw_static_sprite(&tMap.tMap, position, tile, autoDefault = false)
+		sprite.draw_static_sprite(
+			&tMap.tMap, position, i32(tile), autoDefault = false, scale = 4
+		)
 	}
 }
 
@@ -71,7 +107,12 @@ main :: proc() {
 	rl.SetExitKey(.Q)
 	rl.SetTargetFPS(480)
 
-	tMap := new_tile_map(rl.LoadTexture("sheet.png"), 16, 8, 17,testTiles, 16, 2, 2, {0, 0}, )
+	sheet := rl.LoadTexture("sheet.png")
+	defer rl.UnloadTexture(sheet)
+	rl.SetTextureFilter(sheet, .POINT)
+	tMap := new_tile_map(
+		sheet, new_grid(16, 17, 8), testTiles, new_grid(64, 3, 2), 	
+	)
 
 	for !rl.WindowShouldClose() {
 		rl.BeginDrawing()
@@ -80,21 +121,7 @@ main :: proc() {
 		rl.DrawFPS(0, 0)
 		draw_tiles(&tMap)
 
-		// sprite.draw_static_sprite(&tMap.tMap, {0, 0})
-
-		for _, idx in tMap.tiles {
-			// fmt.printf("Len: {}\n", idx)
-			position: Rec2
-			position.x = f32((i32(idx) % tMap.cols) * tMap.size) + tMap.offset.x
-			position.y = f32((i32(idx) / tMap.cols) * tMap.size) + tMap.offset.y
-			position.width = 16
-			position.height = 16
-
-			rl.DrawRectangleLinesEx(position, 1, rl.RED)
-
-		}
-
 		rl.EndDrawing()
-
 	}
 }
+
